@@ -1,0 +1,119 @@
+I want you to make an Anki script that connects gets all cards under deck `deck:Default::Japanese::MiningNew`, grabs note type `lapis`
+and for each card call a locally hosted API that will return with an mp3 file. Replace the `SentenceAudio` in that card with
+the MP3 file. You can get the sentence from `Sentence` field on the note type.
+
+Use Python for this.
+
+Instead of building an Anki addon, use Anki connect to get the cards. https://git.sr.ht/~foosoft/anki-connect
+
+The API endpoint looks like this:
+
+<API code>
+from openai import OpenAI
+
+client = OpenAI(
+    base_url="http://localhost:8880/v1", api_key="not-needed"
+)
+
+with client.audio.speech.with_streaming_response.create(
+    model="kokoro",
+    voice="jf_nezumi", #single or multiple voicepack combo
+    input="Hello world!"
+  ) as response:
+      response.stream_to_file("output.mp3")
+</API code>
+
+Please use `jz_nezumi` and make sure the language is Japanese. Replace `input='hello world!'` with the sentence from `Sentence` on the note type.
+Save the file as `kokoro_SENTENCE` where SENTENCE is the SENTENCE you used for this sample.
+
+
+Here is an exmaple of using the Anki Connect API in Python to get cards:
+
+<Example>
+import re
+import json
+
+ANKI_CONNECT_URL = "http://localhost:8765"
+
+# Migaku card type
+
+# Assumes your deck is called MiningNew under Japanese. Change this.
+# Assumes you consider mature cards to have intervals >= 21 days
+# Assumes your card type is Migaku
+migaku_search_query = "deck:Default::Japanese::MiningNew prop:ivl>=21 card:Migaku*"
+migaku_field_name = "Target_Word_Clean"
+
+# Lapis card type
+# Change according to above
+lapis_search_query = "deck:Default::Japanese::MiningNew prop:ivl>=21 card:Mining*"
+lapis_field_name = "Expression"
+
+# kaishi needs quotes in its name due to having a space
+kaishi_search_query = '"deck:Default::Japanese::Kaishi 1.5k" prop:ivl>=21'
+kaishi_field_name = "Word"
+
+# kanji needs quotes in its name due to having a space
+kanji_search_query = '"deck:Default::Japanese::All in One Kanji" prop:ivl>=21'
+kanji_field_name = "Kanji"
+
+quiz_search_query = '"deck:Default::Japanese::stupid_fucking_moeway_quiz" prop:ivl>=21'
+quiz_field_name = "Answer"
+
+
+output_file = "target_words.txt"
+
+
+def anki_request(action, **params):
+    payload = {"action": action, "version": 6, "params": params}
+    response = requests.post(ANKI_CONNECT_URL, json=payload)
+    response.raise_for_status()
+    return response.json()
+
+
+def words_to_anki(f, search_query, field_name):
+    try:
+        # Find cards matching the search query
+        print("Searching for cards...")
+        card_ids_response = anki_request("findCards", query=search_query)
+        card_ids = card_ids_response.get("result", [])
+
+        if not card_ids:
+            print("No cards found for the given query.")
+            print("This script will find Migaku cards first, and then Lapis")
+
+        # Fetch the card details
+        print(f"Found {len(card_ids)} cards. Fetching card details...")
+        card_info_response = anki_request("cardsInfo", cards=card_ids)
+        card_info = card_info_response.get("result", [])
+
+        # Extract words from the specified field
+        words = []
+        for card in card_info:
+            fields = card.get("fields", {})
+            target_word_clean = fields.get(field_name, {}).get("value", "").strip()
+            target_word_clean = clean(target_word_clean)
+            if target_word_clean:
+                words.append(target_word_clean)
+
+        if not words:
+            print("No words found in the specified field.")
+            exit()
+
+        # Write words to the output file
+        print(f"Writing {len(words)} words to {output_file}...")
+        f.write("\n".join(words))
+
+        print("Words successfully written to the file.")
+
+    except requests.exceptions.RequestException as e:
+        print(f"Error connecting to AnkiConnect: {e}")
+    except Exception as e:
+        print(f"An unexpected error occurred: {e}")
+</example>
+
+
+<Resources>
+* GitHub for FastAPI Kokoro https://github.com/remsky/Kokoro-FastAPI?tab=readme-ov-file
+* FastAPI KoKoRo API documentation http://localhost:8880/docs
+* Anki Connect Documentation https://git.sr.ht/~foosoft/anki-connect 
+</Resources>
